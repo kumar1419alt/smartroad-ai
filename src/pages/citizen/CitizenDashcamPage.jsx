@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useToast } from '../../contexts/ToastContext'
 import dashcamService from '../../services/dashcamService'
+import { annotateDashcamFrame } from '../../utils/dashcamFrameAnnotation'
 import { useDashcam } from '../../hooks/useDashcam'
 
 // Dashcam Components
@@ -58,8 +59,17 @@ export default function CitizenDashcamPage() {
     // callbacks (onFrameAnalyzed, onDetection, etc.) continue to work.
     // Display GPS for the captured frame immediately, not the most recent GPS
     // fix at the end of the asynchronous YOLO inference request.
-    setLastFrameGeotag(dashcamService.getFrameGeotag(timestamp))
-    await dashcamService.processCapturedFrame({ dataUrl, frameCount: fc, timestamp })
+    const geotag = dashcamService.getFrameGeotag(timestamp)
+    // Bind the image, GPS snapshot, and frame number into one React state
+    // update. Rendering them separately can show a newer frame with older GPS.
+    // Keep the raw image unchanged for inference and original evidence.
+    const annotatedDataUrl = await annotateDashcamFrame(dataUrl, geotag)
+    setFramePreviewSnapshot({
+      dataUrl, annotatedDataUrl, geotag, frameCount: fc, timestamp,
+    })
+    await dashcamService.processCapturedFrame({
+      dataUrl, frameCount: fc, timestamp, geotag, annotatedDataUrl,
+    })
   }, [isDemoMode])
 
   const {
@@ -109,6 +119,7 @@ export default function CitizenDashcamPage() {
   const [gpsStatus,   setGpsStatus]   = useState('idle')
   const [currentGps,  setCurrentGps]  = useState(null)
   const [lastFrameGeotag, setLastFrameGeotag] = useState(null)
+  const [framePreviewSnapshot, setFramePreviewSnapshot] = useState(null)
 
   const [activeDetections, setActiveDetections] = useState([])
   const [events,           setEvents]           = useState([])
@@ -220,6 +231,7 @@ export default function CitizenDashcamPage() {
       dashcamService.isDetectionPaused = false
       dashcamService.stats = { framesAnalyzed: 0, damageEventsDetected: 0, complaintsCreated: 0, duplicateEventsSkipped: 0 }
       dashcamService.events = []
+      setFramePreviewSnapshot(null)
       dashcamService._initGps()
       dashcamService._notifyStats?.()
 
@@ -286,6 +298,8 @@ export default function CitizenDashcamPage() {
       dashcamService.clearSessionHistory()
       resetFrameState()
       setDemoLastFrame(null)
+      setFramePreviewSnapshot(null)
+      setLastFrameGeotag(null)
       setEvents([])
       setStats({
         framesAnalyzed: 0,
@@ -418,9 +432,12 @@ export default function CitizenDashcamPage() {
 
           {/* ── Stage 1: Last Captured Frame Preview + Frame Counter ───────── */}
           <DashcamFramePreview
-            lastFrame={isDemoMode ? demoLastFrame : lastFrame}
-            geotag={lastFrameGeotag}
-            frameCount={isDemoMode ? stats.framesAnalyzed : frameCount}
+            lastFrame={isDemoMode
+              ? demoLastFrame
+              : framePreviewSnapshot?.annotatedDataUrl || framePreviewSnapshot?.dataUrl || lastFrame}
+            geotag={isDemoMode ? lastFrameGeotag : framePreviewSnapshot?.geotag}
+            geotagEmbedded={!isDemoMode && Boolean(framePreviewSnapshot?.annotatedDataUrl)}
+            frameCount={isDemoMode ? stats.framesAnalyzed : framePreviewSnapshot?.frameCount ?? frameCount}
             isSessionActive={isSessionActive}
             isPaused={isPaused}
             maxDimension={MAX_DIMENSION}
