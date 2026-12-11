@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { snapshotGpsForFrame, hasUsableGeotag } from './dashcamGeotag.js'
-import { geotagLabelLines } from './dashcamFrameAnnotation.js'
+import { geotagLabelLines, annotateDashcamFrame } from './dashcamFrameAnnotation.js'
 
 const T = Date.parse('2026-12-11T10:00:00.000Z')
 const fix = { latitude: 18.52043, longitude: 73.85674, accuracy: 8, timestamp: T - 500 }
@@ -70,4 +70,51 @@ test('extracted-frame labels include low-accuracy GPS coordinates', () => {
 test('extracted-frame labels explicitly show when location is unavailable', () => {
   const tag = snapshotGpsForFrame(null, T)
   assert.deepEqual(geotagLabelLines(tag), ['LOCATION UNAVAILABLE'])
+})
+
+test('annotated frame burns GPS text into a separate JPEG without altering original', async () => {
+  const originalImageClass = globalThis.Image
+  const originalDocument = globalThis.document
+  const renderedText = []
+  let drawImageCount = 0
+  const ctx = {
+    drawImage: () => { drawImageCount++ },
+    measureText: (value) => ({ width: value.length * 7 }),
+    fillRect: () => {},
+    strokeRect: () => {},
+    fillText: (value) => renderedText.push(value),
+  }
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ctx,
+    toDataURL: () => 'data:image/jpeg;base64,ANNOTATED',
+  }
+  class FakeImage {
+    naturalWidth = 640
+    naturalHeight = 360
+    set src(value) {
+      this.loadedSrc = value
+      this.onload()
+    }
+  }
+  globalThis.Image = FakeImage
+  globalThis.document = { createElement: () => canvas }
+  try {
+    const raw = 'data:image/jpeg;base64,RAW'
+    const tag = snapshotGpsForFrame({ ...fix, accuracy: 115 }, T)
+    const result = await annotateDashcamFrame(raw, tag)
+    assert.equal(result, 'data:image/jpeg;base64,ANNOTATED')
+    assert.equal(raw, 'data:image/jpeg;base64,RAW')
+    assert.equal(drawImageCount, 1)
+    assert.ok(renderedText.includes('LAT: 18.520430'))
+    assert.ok(renderedText.includes('LON: 73.856740'))
+    assert.ok(renderedText.includes('ACCURACY: +/- 115 m'))
+    assert.ok(renderedText.includes('LOW GPS ACCURACY'))
+  } finally {
+    if (originalImageClass === undefined) delete globalThis.Image
+    else globalThis.Image = originalImageClass
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  }
 })
