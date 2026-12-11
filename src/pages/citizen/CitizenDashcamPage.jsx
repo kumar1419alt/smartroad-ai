@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { useToast } from '../../contexts/ToastContext'
 import dashcamService from '../../services/dashcamService'
+import { annotateDashcamFrame } from '../../utils/dashcamFrameAnnotation'
 import { useDashcam } from '../../hooks/useDashcam'
 
 // Dashcam Components
@@ -49,14 +50,26 @@ export default function CitizenDashcamPage() {
   // onFrame is called for every extracted frame when NOT in demo mode.
   // In demo mode, dashcamService drives its own synthetic canvas + inference.
   const [isDemoMode, setIsDemoMode] = useState(true)
+  const [automaticComplaintCreation, setAutomaticComplaintCreation] = useState(false)
 
   const handleFrame = useCallback(async ({ dataUrl, frameCount: fc, timestamp }) => {
     if (isDemoMode) return  // demo mode: dashcamService handles its own frames
     // Feed extracted frame into dashcamService inference (non-demo YOLO path)
     // dashcamService.processCapturedFrame is called so the existing detection
     // callbacks (onFrameAnalyzed, onDetection, etc.) continue to work.
-    dashcamService.stats.framesAnalyzed = fc
-    dashcamService._notifyStats?.()  // keep stats bar in sync
+    // Display GPS for the captured frame immediately, not the most recent GPS
+    // fix at the end of the asynchronous YOLO inference request.
+    const geotag = dashcamService.getFrameGeotag(timestamp)
+    // Bind the image, GPS snapshot, and frame number into one React state
+    // update. Rendering them separately can show a newer frame with older GPS.
+    // Keep the raw image unchanged for inference and original evidence.
+    const annotatedDataUrl = await annotateDashcamFrame(dataUrl, geotag)
+    setFramePreviewSnapshot({
+      dataUrl, annotatedDataUrl, geotag, frameCount: fc, timestamp,
+    })
+    await dashcamService.processCapturedFrame({
+      dataUrl, frameCount: fc, timestamp, geotag, annotatedDataUrl,
+    })
   }, [isDemoMode])
 
   const {
@@ -105,6 +118,8 @@ export default function CitizenDashcamPage() {
   // ── Metrics & Telemetry ────────────────────────────────────────────────────
   const [gpsStatus,   setGpsStatus]   = useState('idle')
   const [currentGps,  setCurrentGps]  = useState(null)
+  const [lastFrameGeotag, setLastFrameGeotag] = useState(null)
+  const [framePreviewSnapshot, setFramePreviewSnapshot] = useState(null)
 
   const [activeDetections, setActiveDetections] = useState([])
   const [events,           setEvents]           = useState([])
@@ -127,7 +142,8 @@ export default function CitizenDashcamPage() {
   // Setup dashcamService callbacks
   useEffect(() => {
     dashcamService.setListeners({
-      onFrameAnalyzed: ({ frameCount, detections, frameDataUrl }) => {
+      onFrameAnalyzed: ({ frameCount, detections, frameDataUrl, geotag }) => {
+        setLastFrameGeotag(geotag || null)
         setStats((prev) => ({ ...prev, framesAnalyzed: frameCount }))
         setActiveDetections(detections || [])
         if (frameDataUrl) setDemoLastFrame(frameDataUrl)
@@ -181,6 +197,8 @@ export default function CitizenDashcamPage() {
     setCameraError(null)
 
     if (isDemoMode) {
+      setFramePreviewSnapshot(null)
+      setLastFrameGeotag(null)
       // ── Demo mode: dashcamService manages its own synthetic stream ──────────
       if (!videoRef.current) { setIsStarting(false); return }
       try {
@@ -209,12 +227,15 @@ export default function CitizenDashcamPage() {
     } else {
       // ── Live mode: useDashcam hook opens the real camera ────────────────────
       // Also initialise dashcamService GPS & inference (without its own camera)
+      // Never let a previous demo session mark real GPS as simulated.
+      dashcamService.updateConfig({ demoMode: false })
       dashcamService.sessionId       = `dash_sess_${Date.now()}`
       dashcamService.sessionStartTime = Date.now()
       dashcamService.isSessionActive  = true
       dashcamService.isDetectionPaused = false
       dashcamService.stats = { framesAnalyzed: 0, damageEventsDetected: 0, complaintsCreated: 0, duplicateEventsSkipped: 0 }
       dashcamService.events = []
+      setFramePreviewSnapshot(null)
       dashcamService._initGps()
       dashcamService._notifyStats?.()
 
@@ -222,7 +243,7 @@ export default function CitizenDashcamPage() {
       if (!result?.success) {
         // hookStartSession already set cameraStatus/cameraError via hook state;
         // mirror them into page state for non-demo path
-        dashcamService.isSessionActive = false
+        dashcamService.stopSession()
         toast?.error(result?.error?.message || 'Failed to open camera', 5000)
       } else {
         toast?.success('Live Dashcam connected to camera', 3500)
@@ -281,6 +302,8 @@ export default function CitizenDashcamPage() {
       dashcamService.clearSessionHistory()
       resetFrameState()
       setDemoLastFrame(null)
+      setFramePreviewSnapshot(null)
+      setLastFrameGeotag(null)
       setEvents([])
       setStats({
         framesAnalyzed: 0,
@@ -413,8 +436,12 @@ export default function CitizenDashcamPage() {
 
           {/* ── Stage 1: Last Captured Frame Preview + Frame Counter ───────── */}
           <DashcamFramePreview
-            lastFrame={isDemoMode ? demoLastFrame : lastFrame}
-            frameCount={isDemoMode ? stats.framesAnalyzed : frameCount}
+            lastFrame={isDemoMode
+              ? demoLastFrame
+              : framePreviewSnapshot?.annotatedDataUrl || framePreviewSnapshot?.dataUrl || lastFrame}
+            geotag={isDemoMode ? lastFrameGeotag : framePreviewSnapshot?.geotag}
+            geotagEmbedded={!isDemoMode && Boolean(framePreviewSnapshot?.annotatedDataUrl)}
+            frameCount={isDemoMode ? stats.framesAnalyzed : (framePreviewSnapshot?.frameCount ?? frameCount)}
             isSessionActive={isSessionActive}
             isPaused={isPaused}
             maxDimension={MAX_DIMENSION}
@@ -426,7 +453,27 @@ export default function CitizenDashcamPage() {
         </div>
 
         {/* Right Column: Real-Time Detection Events Feed (5 cols on lg) */}
-        <div className="lg:col-span-5 h-[700px] flex flex-col">
+        <div className="lg:col-span-5 min-h-[700px] flex flex-col gap-3">
+          <label className="flex gap-3 items-start rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={automaticComplaintCreation}
+              disabled={isDemoMode}
+              onChange={(e) => {
+                const enabled = e.target.checked
+                setAutomaticComplaintCreation(enabled)
+                dashcamService.updateConfig({ automaticComplaintCreation: enabled })
+              }}
+              className="mt-1"
+            />
+            <span>
+              <span className="block font-semibold">Automatic Complaint Creation</span>
+              <span className="block text-xs text-slate-600">
+                Optional. Requires recent real GPS; coordinates represent approximate device position,
+                not the exact pothole. Missing or inaccurate locations stay for manual review.
+              </span>
+            </span>
+          </label>
           <DashcamDetectionsList
             events={events}
             onSelectEvent={(evt) => setSelectedEvent(evt)}
