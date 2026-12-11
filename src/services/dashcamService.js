@@ -23,6 +23,7 @@
 
 import detectionService, { ROAD_DAMAGE_CLASSES, normalizeDamageClass } from './detectionService'
 import complaintService from './complaintService'
+import { snapshotGpsForFrame, hasUsableGeotag } from '../utils/dashcamGeotag'
 
 /** Calculate great-circle distance between two GPS coordinates in meters (Haversine Formula) */
 export function calculateGpsDistanceMeters(lat1, lon1, lat2, lon2) {
@@ -94,6 +95,7 @@ class DashcamService {
 
     // Current Geolocation
     this.currentGps = null
+    this.gpsHistory = []
     this.gpsStatus = 'idle' // 'idle' | 'searching' | 'active' | 'denied' | 'unavailable'
     this.gpsError = null
 
@@ -177,6 +179,7 @@ class DashcamService {
       duplicateEventsSkipped: 0,
     }
     this.events = []
+    this.gpsHistory = []
 
     // 1. Request camera stream (or synthetic fallback in demo mode)
     await this._initCamera(videoElement, facingMode)
@@ -339,6 +342,12 @@ class DashcamService {
    * Initialize GPS Geolocation Watcher
    */
   _initGps() {
+    if (this.gpsWatchId != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(this.gpsWatchId)
+      this.gpsWatchId = null
+    }
+    this.currentGps = null
+    this.gpsHistory = []
     // If in demo mode, simulate active driving GPS along Pune corridors
     if (this.config.demoMode) {
       this.gpsStatus = 'active'
@@ -376,7 +385,7 @@ class DashcamService {
         if (this.listeners.onGpsUpdate) {
           this.listeners.onGpsUpdate({
             status: 'active',
-            gps: this.currentGps,
+            gps: geotag.latitude == null ? null : { latitude: geotag.latitude, longitude: geotag.longitude, accuracy: geotag.gps_accuracy, timestamp: Date.parse(geotag.gps_timestamp) },
             coords: this.currentGps,
             error: null,
           })
@@ -411,10 +420,12 @@ class DashcamService {
           latitude,
           longitude,
           accuracy: Math.round(accuracy * 10) / 10,
-          speed: speed ? Math.round(speed * 3.6) : 0,
-          heading: heading || 0,
+          speed: speed == null ? null : Math.round(speed * 3.6),
+          heading: heading == null ? null : heading,
           timestamp: pos.timestamp,
         }
+        this.gpsHistory.push({ ...this.currentGps })
+        if (this.gpsHistory.length > 300) this.gpsHistory.shift()
         this.gpsStatus = 'active'
         this.gpsError = null
         if (this.listeners.onGpsUpdate) {
@@ -478,6 +489,7 @@ class DashcamService {
       // 1. Capture still frame via offscreen canvas
       const frameDataUrl = this._captureFrameDataUrl(videoElement)
       if (!frameDataUrl) return
+      const geotag = this.getFrameGeotag(Date.now())
 
       this.stats.framesAnalyzed += 1
       this._notifyStats()
@@ -497,19 +509,66 @@ class DashcamService {
           detections: result.detections,
           result,
           frameDataUrl,
+          geotag,
         })
       }
 
       // 3. Process detections
       if (result.success && result.detections && result.detections.length > 0) {
         for (const detection of result.detections) {
-          await this._handleDetectionEvent(detection, frameDataUrl, result.is_simulated)
+          await this._handleDetectionEvent(detection, frameDataUrl, result.is_simulated, geotag)
         }
       }
     } catch (err) {
       if (this.listeners.onError) {
         this.listeners.onError(err)
       }
+    } finally {
+      this.isInferenceBusy = false
+    }
+  }
+
+  /** Return the GPS fix that actually existed when a frame was captured. */
+  getFrameGeotag(capturedAt = Date.now()) {
+    const fix = [...this.gpsHistory].reverse().find(point =>
+      Number.isFinite(point.timestamp) && point.timestamp <= capturedAt + 2000
+    )
+    return snapshotGpsForFrame(fix, capturedAt, this.config.demoMode ? 'simulated_gps' : 'device_gps')
+  }
+
+  /** Analyze real frames received from the camera hook, rather than counting them only. */
+  async processCapturedFrame({ dataUrl, timestamp = Date.now(), frameCount }) {
+    if (!this.isSessionActive || this.isDetectionPaused || this.isInferenceBusy || !dataUrl) return
+    this.isInferenceBusy = true
+    const geotag = this.getFrameGeotag(timestamp)
+    try {
+      this.stats.framesAnalyzed = Number.isFinite(frameCount) ? frameCount : this.stats.framesAnalyzed + 1
+      this._notifyStats()
+      const result = await detectionService.inferFrame({
+        imageDataUrl: dataUrl,
+        sessionId: this.sessionId,
+        gps: geotag.latitude == null ? null : {
+          latitude: geotag.latitude, longitude: geotag.longitude,
+          accuracy: geotag.gps_accuracy, timestamp: Date.parse(geotag.gps_timestamp),
+        },
+        confidenceThreshold: this.config.confidenceThreshold,
+        forceDemoMode: false,
+      })
+      this.listeners.onFrameAnalyzed?.({
+        frameCount: this.stats.framesAnalyzed,
+        detections: result.detections || [],
+        frameDataUrl: dataUrl,
+        geotag,
+      })
+      if (result.success && Array.isArray(result.detections)) {
+        for (const detection of result.detections) {
+          if (!this.isSessionActive) break
+          await this._handleDetectionEvent(detection, dataUrl, false, geotag)
+        }
+      }
+      this._notifyStats()
+    } catch (error) {
+      this.listeners.onError?.({ code: 'INFERENCE_ERROR', message: error.message || 'Frame analysis failed' })
     } finally {
       this.isInferenceBusy = false
     }
@@ -587,12 +646,16 @@ class DashcamService {
   /**
    * Process a single detection: Deduplicate, format event model, and submit complaint
    */
-  async _handleDetectionEvent(detection, frameDataUrl, isSimulated = false) {
+  async _handleDetectionEvent(detection, frameDataUrl, isSimulated = false, frameGeotag = null) {
     this.stats.damageEventsDetected += 1
 
     const eventId = `evt_dash_${Date.now()}_${Math.floor(Math.random() * 1000)}`
     const classMeta = normalizeDamageClass(detection.class_id)
-    const gpsSnapshot = this.currentGps ? { ...this.currentGps } : null
+    const geotag = frameGeotag || this.getFrameGeotag(Date.now())
+    const gpsSnapshot = geotag.latitude == null ? null : {
+      latitude: geotag.latitude, longitude: geotag.longitude,
+      accuracy: geotag.gps_accuracy, timestamp: Date.parse(geotag.gps_timestamp),
+    }
 
     // Deduplication check
     const isDuplicate = this._isDuplicateEvent(detection, gpsSnapshot)
@@ -608,10 +671,11 @@ class DashcamService {
         damage_class: classMeta.code,
         damage_label: classMeta.name,
         confidence: detection.confidence,
-        captured_at: new Date().toISOString(),
-        latitude: gpsSnapshot?.latitude || null,
-        longitude: gpsSnapshot?.longitude || null,
-        gps_accuracy: gpsSnapshot?.accuracy || null,
+        captured_at: geotag.frame_timestamp,
+        ...geotag,
+        latitude: gpsSnapshot?.latitude ?? null,
+        longitude: gpsSnapshot?.longitude ?? null,
+        gps_accuracy: gpsSnapshot?.accuracy ?? null,
         gps_status: gpsSnapshot ? (gpsSnapshot.accuracy <= 25 ? 'verified' : 'low_accuracy') : 'unavailable',
         image_reference: frameDataUrl,
         detection_status: 'duplicate_skipped',
@@ -654,10 +718,11 @@ class DashcamService {
       damage_class: classMeta.code,
       damage_label: classMeta.name,
       confidence: detection.confidence,
-      captured_at: new Date().toISOString(),
-      latitude: gpsSnapshot?.latitude || null,
-      longitude: gpsSnapshot?.longitude || null,
-      gps_accuracy: gpsSnapshot?.accuracy || null,
+      captured_at: geotag.frame_timestamp,
+      ...geotag,
+      latitude: gpsSnapshot?.latitude ?? null,
+      longitude: gpsSnapshot?.longitude ?? null,
+      gps_accuracy: gpsSnapshot?.accuracy ?? null,
       gps_status: gpsSnapshot ? (gpsSnapshot.accuracy <= 25 ? 'verified' : 'low_accuracy') : 'unavailable',
       image_reference: frameDataUrl,
       detection_status: 'detected',
@@ -682,8 +747,11 @@ class DashcamService {
     // Submit complaint automatically if real AI detection OR if autoSubmit is enabled
     const shouldSubmit = !isSimulated || this.config.autoSubmitInDemo
 
-    if (shouldSubmit) {
+    if (shouldSubmit && this.config.automaticComplaintCreation === true &&
+        !isSimulated && hasUsableGeotag(newEvent)) {
       await this.submitEventComplaint(newEvent)
+    } else {
+      newEvent.complaint_status = 'review_required'
     }
 
     this._notifyStats()
@@ -694,17 +762,22 @@ class DashcamService {
    */
   async submitEventComplaint(event) {
     if (!event) return null
+    if (!hasUsableGeotag(event) || event.is_simulated) {
+      event.complaint_status = 'awaiting_location'
+      event.submit_error = 'A recent device GPS fix is required. Device location is approximate.'
+      return null
+    }
 
     try {
       const payload = {
         damageType: event.damage_label,
         location: event.location_name || 'Pune City Road Link',
         ward: event.ward || 'Ward 14 (Shivajinagar - Deccan)',
-        coordinates: event.latitude && event.longitude ? [event.latitude, event.longitude] : [18.5204, 73.8567],
+        coordinates: [event.latitude, event.longitude],
         severity: ROAD_DAMAGE_CLASSES[event.damage_class]?.defaultSeverity || 'critical',
         priorityScore: event.priority_score || 88,
         description: `Auto-generated via Live Dashcam AI Vision (${event.damage_label} [${event.damage_class}], ${Math.round(event.confidence * 100)}% confidence). Captured during active citizen drive session.`,
-        imageUrl: event.image_reference || '/sample-pothole.jpg',
+        imageUrl: event.image_reference,
         aiConfidence: `${Math.round(event.confidence * 1000) / 10}%`,
         srpsBreakdown: event.srps_breakdown,
         dashcamEventId: event.event_id,
