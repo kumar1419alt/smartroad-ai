@@ -96,12 +96,12 @@ export default function DashcamEventDetailModal({
           {/* 1. Captured Still Image with Bounding Box Overlay */}
           <div className="relative rounded-2xl overflow-hidden bg-slate-950 border border-slate-800 aspect-video flex items-center justify-center shadow-inner">
             <img
-              src={event.image_reference || '/sample-pothole.jpg'}
+              src={event.annotated_image_reference || event.image_reference || '/sample-pothole.jpg'}
               alt={event.damage_label}
               className="w-full h-full object-cover"
             />
 
-            <DashcamGeotagOverlay geotag={event} />
+            {!event.annotated_image_reference && <DashcamGeotagOverlay geotag={event} />}
 
             {/* Bounding Box Simulation */}
             {box && (
