@@ -331,12 +331,15 @@ export default function DashcamVideoPlayer({
                   : 'text-red-400'
               }
             />
-            {currentGps ? (
-              <span className="hidden sm:inline">
-                {currentGps.latitude.toFixed(4)}°, {currentGps.longitude.toFixed(4)}° (±{currentGps.accuracy}m)
+            {currentGps && gpsStatus === 'active' && Date.now() - currentGps.timestamp < 15000 ? (
+              <span className="inline text-[10px] sm:text-xs leading-tight">
+                {currentGps.latitude.toFixed(6)}°, {currentGps.longitude.toFixed(6)}°
+                <span className="hidden sm:inline"> (±{currentGps.accuracy}m)</span>
               </span>
             ) : (
-              <span className="text-slate-400 text-[11px] capitalize">GPS {gpsStatus}</span>
+              <span className="text-amber-300 text-[11px]">
+                {currentGps && Date.now() - currentGps.timestamp >= 15000 ? 'GPS stale' : `GPS ${gpsStatus}`}
+              </span>
             )}
           </div>
 
