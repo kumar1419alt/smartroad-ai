@@ -55,8 +55,7 @@ export default function CitizenDashcamPage() {
     // Feed extracted frame into dashcamService inference (non-demo YOLO path)
     // dashcamService.processCapturedFrame is called so the existing detection
     // callbacks (onFrameAnalyzed, onDetection, etc.) continue to work.
-    dashcamService.stats.framesAnalyzed = fc
-    dashcamService._notifyStats?.()  // keep stats bar in sync
+    await dashcamService.processCapturedFrame({ dataUrl, frameCount: fc, timestamp })
   }, [isDemoMode])
 
   const {
@@ -105,6 +104,7 @@ export default function CitizenDashcamPage() {
   // ── Metrics & Telemetry ────────────────────────────────────────────────────
   const [gpsStatus,   setGpsStatus]   = useState('idle')
   const [currentGps,  setCurrentGps]  = useState(null)
+  const [lastFrameGeotag, setLastFrameGeotag] = useState(null)
 
   const [activeDetections, setActiveDetections] = useState([])
   const [events,           setEvents]           = useState([])
@@ -127,7 +127,8 @@ export default function CitizenDashcamPage() {
   // Setup dashcamService callbacks
   useEffect(() => {
     dashcamService.setListeners({
-      onFrameAnalyzed: ({ frameCount, detections, frameDataUrl }) => {
+      onFrameAnalyzed: ({ frameCount, detections, frameDataUrl, geotag }) => {
+        setLastFrameGeotag(geotag || null)
         setStats((prev) => ({ ...prev, framesAnalyzed: frameCount }))
         setActiveDetections(detections || [])
         if (frameDataUrl) setDemoLastFrame(frameDataUrl)
@@ -222,7 +223,7 @@ export default function CitizenDashcamPage() {
       if (!result?.success) {
         // hookStartSession already set cameraStatus/cameraError via hook state;
         // mirror them into page state for non-demo path
-        dashcamService.isSessionActive = false
+        dashcamService.stopSession()
         toast?.error(result?.error?.message || 'Failed to open camera', 5000)
       } else {
         toast?.success('Live Dashcam connected to camera', 3500)
@@ -414,6 +415,7 @@ export default function CitizenDashcamPage() {
           {/* ── Stage 1: Last Captured Frame Preview + Frame Counter ───────── */}
           <DashcamFramePreview
             lastFrame={isDemoMode ? demoLastFrame : lastFrame}
+            geotag={lastFrameGeotag}
             frameCount={isDemoMode ? stats.framesAnalyzed : frameCount}
             isSessionActive={isSessionActive}
             isPaused={isPaused}
