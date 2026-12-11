@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { snapshotGpsForFrame, hasUsableGeotag } from './dashcamGeotag.js'
+import { geotagLabelLines } from './dashcamFrameAnnotation.js'
 
 const T = Date.parse('2026-12-11T10:00:00.000Z')
 const fix = { latitude: 18.52043, longitude: 73.85674, accuracy: 8, timestamp: T - 500 }
@@ -55,4 +56,18 @@ test('GPS coordinates outside Earth bounds are rejected', () => {
 test('GPS without accuracy is not a valid fix', () => {
   const tag = snapshotGpsForFrame({ latitude: 18, longitude: 73, timestamp: T }, T)
   assert.equal(tag.gps_status, 'unavailable')
+})
+
+test('extracted-frame labels include low-accuracy GPS coordinates', () => {
+  const tag = snapshotGpsForFrame({ ...fix, accuracy: 115 }, T)
+  const lines = geotagLabelLines(tag)
+  assert.ok(lines.includes('LAT: 18.520430'))
+  assert.ok(lines.includes('LON: 73.856740'))
+  assert.ok(lines.includes('ACCURACY: +/- 115 m'))
+  assert.ok(lines.includes('LOW GPS ACCURACY'))
+})
+
+test('extracted-frame labels explicitly show when location is unavailable', () => {
+  const tag = snapshotGpsForFrame(null, T)
+  assert.deepEqual(geotagLabelLines(tag), ['LOCATION UNAVAILABLE'])
 })
