@@ -383,7 +383,15 @@ export const complaintService = {
    * @param {object} payload
    * @returns {Promise<{ success: boolean, complaint: object }>}
    */
-  async submitComplaint(payload) {
+  async submitComplaint(payload, { requireBackend = false } = {}) {
+    if (requireBackend) {
+      const coords = payload.coordinates
+      if (!Array.isArray(coords) || coords.length !== 2 ||
+          !Number.isFinite(coords[0]) || !Number.isFinite(coords[1]) ||
+          Math.abs(coords[0]) > 90 || Math.abs(coords[1]) > 180) {
+        throw new Error('A valid confirmed GPS location is required for automatic complaints.')
+      }
+    }
     // Try the real backend
     try {
       const [lat, lng] = payload.coordinates || [18.5186, 73.8415]
@@ -398,7 +406,10 @@ export const complaintService = {
         longitude: lng,
         description: payload.description || '',
         aiConfidence: payload.aiConfidence || null,
-        reportingSource: 'citizen_app',
+        reportingSource: payload.reportingSource || 'citizen_app',
+        srpsBreakdown: payload.srpsBreakdown || null,
+        imageUrl: typeof payload.imageUrl === 'string' && payload.imageUrl.length <= 1200000
+          ? payload.imageUrl : null,
       }
 
       const res = await apiClient.post('/complaints', backendPayload, { timeout: 8000 })
@@ -427,6 +438,7 @@ export const complaintService = {
 
       return { success: true, complaint }
     } catch (backendErr) {
+      if (requireBackend) throw backendErr
       console.warn('[complaintService] Backend complaint submission failed, using local fallback:', backendErr.message)
     }
 
