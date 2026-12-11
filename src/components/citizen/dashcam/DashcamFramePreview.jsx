@@ -21,6 +21,7 @@ import DashcamGeotagOverlay from './DashcamGeotagOverlay'
 export default function DashcamFramePreview({
   lastFrame       = null,
   geotag         = null,
+  geotagEmbedded = false,
   frameCount      = 0,
   isSessionActive = false,
   isPaused        = false,
@@ -116,7 +117,7 @@ export default function DashcamFramePreview({
           </div>
         )}
 
-        {lastFrame && <DashcamGeotagOverlay geotag={geotag} />}
+        {lastFrame && !geotagEmbedded && <DashcamGeotagOverlay geotag={geotag} />}
 
         {/* Overlay: frame number watermark */}
         {lastFrame && (
