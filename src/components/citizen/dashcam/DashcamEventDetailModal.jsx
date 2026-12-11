@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { ROAD_DAMAGE_CLASSES } from '../../../services/detectionService'
 import Button from '../../ui/Button'
+import DashcamGeotagOverlay from './DashcamGeotagOverlay'
 import { Link } from 'react-router-dom'
 
 export default function DashcamEventDetailModal({
@@ -100,6 +101,8 @@ export default function DashcamEventDetailModal({
               className="w-full h-full object-cover"
             />
 
+            <DashcamGeotagOverlay geotag={event} />
+
             {/* Bounding Box Simulation */}
             {box && (
               <div
@@ -150,7 +153,7 @@ export default function DashcamEventDetailModal({
             <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-xl">
               <span className="text-[10px] uppercase font-bold text-slate-400">SRPS Score</span>
               <p className="font-extrabold text-sm text-red-600 mt-0.5">
-                {event.priority_score || 88} / 100
+                {event.priority_score ?? 'Not calculated'} / 100
               </p>
               <p className="text-[10px] text-slate-500">Priority Score</p>
             </div>
@@ -160,7 +163,7 @@ export default function DashcamEventDetailModal({
               <p className="font-extrabold text-sm text-emerald-600 mt-0.5">
                 {event.gps_accuracy ? `±${event.gps_accuracy}m` : 'Unavailable'}
               </p>
-              <p className="text-[10px] text-slate-500 capitalize">{event.gps_status || 'Verified'}</p>
+              <p className="text-[10px] text-slate-500 capitalize">{event.gps_status || 'unavailable'}</p>
             </div>
           </div>
 
@@ -169,8 +172,8 @@ export default function DashcamEventDetailModal({
             <div className="flex items-start gap-2">
               <MapPin size={15} className="text-blue-600 shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold text-slate-900">{event.location_name || 'Pune Municipal Corridor'}</p>
-                <p className="text-slate-500">{event.ward || 'Ward 14 (Shivajinagar - Deccan)'}</p>
+                <p className="font-bold text-slate-900">{event.location_name || 'Location unavailable'}</p>
+                <p className="text-slate-500">{event.ward || 'Ward unverified'}</p>
                 {event.latitude && event.longitude && (
                   <p className="font-mono text-[11px] text-slate-400 mt-1">
                     Latitude: {event.latitude.toFixed(6)} | Longitude: {event.longitude.toFixed(6)}
