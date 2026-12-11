@@ -100,11 +100,11 @@ export default function DashcamDetectionsList({
                     title="Click to inspect detection frame"
                   >
                     <img
-                      src={evt.image_reference || '/sample-pothole.jpg'}
+                      src={evt.annotated_image_reference || evt.image_reference || '/sample-pothole.jpg'}
                       alt={evt.damage_label}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-200"
                     />
-                    <DashcamGeotagOverlay geotag={evt} compact />
+                    {!evt.annotated_image_reference && <DashcamGeotagOverlay geotag={evt} compact />}
                     <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors flex items-center justify-center text-white opacity-0 group-hover:opacity-100">
                       <Eye size={16} />
                     </div>
