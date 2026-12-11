@@ -22,7 +22,7 @@ This is **device GPS**, not a calibrated estimate of a pothole's precise ground 
 
 On a successful **real backend complaint** submission, the saved complaint's existing `srpsBreakdown` JSON includes a `detectionGeotag` record with GPS source, coordinate accuracy, frame and GPS timestamps, and the original session/event identifiers. This avoids a database schema migration in the current repository.
 
-The original unannotated captured JPEG is preserved as the complaint evidence image when it fits within the request size safeguard. The location annotation is rendered in the browser on top of that image rather than written into the original image pixels.
+The unannotated captured JPEG is kept unchanged for YOLO inference and original evidence. A separate annotated JPEG is now generated for each extracted frame's preview and detection-history display, with GPS or an explicit 'Location unavailable' label printed into its pixels. The annotations stay paired with frame-capture timestamps; the raw JPEG remains the original evidence. Complaint submissions persist geotag fields in existing structured metadata, not as invented GPS data.
 
 **Important:** The existing repository has no authenticated, database-backed video detection session API. Unsubmitted detection events remain in the current in-memory session, and are not claimed to be server-persistent. A future authenticated events API is required for server-side saving of *every* unsubmitted extraction and its image.
 
