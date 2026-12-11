@@ -197,6 +197,8 @@ export default function CitizenDashcamPage() {
     setCameraError(null)
 
     if (isDemoMode) {
+      setFramePreviewSnapshot(null)
+      setLastFrameGeotag(null)
       // ── Demo mode: dashcamService manages its own synthetic stream ──────────
       if (!videoRef.current) { setIsStarting(false); return }
       try {
@@ -225,6 +227,8 @@ export default function CitizenDashcamPage() {
     } else {
       // ── Live mode: useDashcam hook opens the real camera ────────────────────
       // Also initialise dashcamService GPS & inference (without its own camera)
+      // Never let a previous demo session mark real GPS as simulated.
+      dashcamService.updateConfig({ demoMode: false })
       dashcamService.sessionId       = `dash_sess_${Date.now()}`
       dashcamService.sessionStartTime = Date.now()
       dashcamService.isSessionActive  = true
