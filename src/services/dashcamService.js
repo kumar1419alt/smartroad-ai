@@ -676,7 +676,7 @@ class DashcamService {
         latitude: gpsSnapshot?.latitude ?? null,
         longitude: gpsSnapshot?.longitude ?? null,
         gps_accuracy: gpsSnapshot?.accuracy ?? null,
-        gps_status: gpsSnapshot ? (gpsSnapshot.accuracy <= 25 ? 'verified' : 'low_accuracy') : 'unavailable',
+        gps_status: geotag.gps_status,
         image_reference: frameDataUrl,
         detection_status: 'duplicate_skipped',
         complaint_status: 'skipped',
@@ -699,7 +699,7 @@ class DashcamService {
 
     // New unique detection event model
     const addressInfo = gpsSnapshot
-      ? approximatePuneAddress(gpsSnapshot.latitude, gpsSnapshot.longitude)
+      ? { location: `Approximate device GPS: ${gpsSnapshot.latitude.toFixed(6)}, ${gpsSnapshot.longitude.toFixed(6)}`, ward: 'Unverified location' }
       : { location: 'Location Pending Verification (GPS Offline)', ward: 'Pending Geolocation' }
 
     // Calculate SRPS score using project formula
@@ -723,7 +723,7 @@ class DashcamService {
       latitude: gpsSnapshot?.latitude ?? null,
       longitude: gpsSnapshot?.longitude ?? null,
       gps_accuracy: gpsSnapshot?.accuracy ?? null,
-      gps_status: gpsSnapshot ? (gpsSnapshot.accuracy <= 25 ? 'verified' : 'low_accuracy') : 'unavailable',
+      gps_status: geotag.gps_status,
       image_reference: frameDataUrl,
       detection_status: 'detected',
       complaint_status: isSimulated && !this.config.autoSubmitInDemo ? 'demo_only' : 'submitting',
