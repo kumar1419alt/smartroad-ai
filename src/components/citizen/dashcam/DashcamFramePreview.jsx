@@ -16,9 +16,11 @@
 
 import React, { useEffect, useRef, useState } from 'react'
 import { Camera, Layers, ImageOff, Pause, Activity } from 'lucide-react'
+import DashcamGeotagOverlay from './DashcamGeotagOverlay'
 
 export default function DashcamFramePreview({
   lastFrame       = null,
+  geotag         = null,
   frameCount      = 0,
   isSessionActive = false,
   isPaused        = false,
@@ -113,6 +115,8 @@ export default function DashcamFramePreview({
             <p className="text-xs text-slate-400">Waiting for first frame…</p>
           </div>
         )}
+
+        {lastFrame && <DashcamGeotagOverlay geotag={geotag} />}
 
         {/* Overlay: frame number watermark */}
         {lastFrame && (
