@@ -49,6 +49,7 @@ export default function CitizenDashcamPage() {
   // onFrame is called for every extracted frame when NOT in demo mode.
   // In demo mode, dashcamService drives its own synthetic canvas + inference.
   const [isDemoMode, setIsDemoMode] = useState(true)
+  const [automaticComplaintCreation, setAutomaticComplaintCreation] = useState(false)
 
   const handleFrame = useCallback(async ({ dataUrl, frameCount: fc, timestamp }) => {
     if (isDemoMode) return  // demo mode: dashcamService handles its own frames
@@ -431,7 +432,27 @@ export default function CitizenDashcamPage() {
         </div>
 
         {/* Right Column: Real-Time Detection Events Feed (5 cols on lg) */}
-        <div className="lg:col-span-5 h-[700px] flex flex-col">
+        <div className="lg:col-span-5 min-h-[700px] flex flex-col gap-3">
+          <label className="flex gap-3 items-start rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={automaticComplaintCreation}
+              disabled={isDemoMode}
+              onChange={(e) => {
+                const enabled = e.target.checked
+                setAutomaticComplaintCreation(enabled)
+                dashcamService.updateConfig({ automaticComplaintCreation: enabled })
+              }}
+              className="mt-1"
+            />
+            <span>
+              <span className="block font-semibold">Automatic Complaint Creation</span>
+              <span className="block text-xs text-slate-600">
+                Optional. Requires recent real GPS; coordinates represent approximate device position,
+                not the exact pothole. Missing or inaccurate locations stay for manual review.
+              </span>
+            </span>
+          </label>
           <DashcamDetectionsList
             events={events}
             onSelectEvent={(evt) => setSelectedEvent(evt)}
