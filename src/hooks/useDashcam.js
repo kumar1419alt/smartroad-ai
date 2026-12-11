@@ -145,7 +145,7 @@ export function useDashcam({
   }, [isSessionActive])
 
   // ── Internal: extract one frame ─────────────────────────────────────────────
-  const _extractFrame = useCallback(() => {
+  const _extractFrame = useCallback(async () => {
     if (isBusyRef.current)       return  // busy-lock: previous frame still processing
     if (isPausedRef.current)     return  // paused
     if (!isActiveRef.current)    return  // session ended
@@ -171,20 +171,13 @@ export function useDashcam({
       setFrameCount(frameCountRef.current)
       setLastFrame(dataUrl)
 
-      // Invoke consumer callback (can be async; we don't await to avoid blocking)
+      // Keep the busy lock until inference completes; never overlap live frames.
       if (typeof onFrameRef.current === 'function') {
-        try {
-          const result = onFrameRef.current(snap)
-          if (result && typeof result.finally === 'function') {
-            result.finally(() => { isBusyRef.current = false })
-            return  // busy-lock released by promise
-          }
-        } catch (err) {
-          console.error('[useDashcam] onFrame callback threw:', err)
-        }
+        await onFrameRef.current(snap)
       }
+    } catch (err) {
+      console.error('[useDashcam] Frame processing failed:', err)
     } finally {
-      // Release busy-lock synchronously if onFrame was not async
       isBusyRef.current = false
     }
   }, []) // stable — all deps via refs
