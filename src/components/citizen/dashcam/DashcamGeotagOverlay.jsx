@@ -18,7 +18,7 @@ export default function DashcamGeotagOverlay({ geotag, compact = false }) {
     >
       {available ? (
         <>
-          <p className={`font-semibold text-emerald-300 ${compact ? 'text-[8px]' : 'text-[10px]'}`}>DEVICE GPS · APPROX.</p>
+          <p className={`font-semibold text-emerald-300 ${compact ? 'text-[8px]' : 'text-[10px]'}`}>{geotag?.location_source === 'simulated_gps' ? 'SIMULATED GPS · DEMO' : 'DEVICE GPS · APPROX.'}</p>
           <p className={`font-mono leading-snug ${compact ? 'text-[8px]' : 'text-[11px]'}`}>
             {lat.toFixed(compact ? 4 : 6)}, {lng.toFixed(compact ? 4 : 6)}
           </p>
