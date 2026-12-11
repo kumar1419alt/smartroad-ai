@@ -24,6 +24,7 @@
 import detectionService, { ROAD_DAMAGE_CLASSES, normalizeDamageClass } from './detectionService'
 import complaintService from './complaintService'
 import { snapshotGpsForFrame, hasUsableGeotag } from '../utils/dashcamGeotag'
+import { annotateDashcamFrame } from '../utils/dashcamFrameAnnotation'
 
 /** Calculate great-circle distance between two GPS coordinates in meters (Haversine Formula) */
 export function calculateGpsDistanceMeters(lat1, lon1, lat2, lon2) {
@@ -491,6 +492,7 @@ class DashcamService {
       const frameDataUrl = this._captureFrameDataUrl(videoElement)
       if (!frameDataUrl) return
       const geotag = this.getFrameGeotag(Date.now())
+      const annotatedDataUrl = await annotateDashcamFrame(frameDataUrl, geotag)
 
       this.stats.framesAnalyzed += 1
       this._notifyStats()
@@ -510,6 +512,7 @@ class DashcamService {
           detections: result.detections,
           result,
           frameDataUrl,
+          annotatedDataUrl,
           geotag,
         })
       }
@@ -517,7 +520,7 @@ class DashcamService {
       // 3. Process detections
       if (result.success && result.detections && result.detections.length > 0) {
         for (const detection of result.detections) {
-          await this._handleDetectionEvent(detection, frameDataUrl, result.is_simulated, geotag)
+          await this._handleDetectionEvent(detection, frameDataUrl, result.is_simulated, geotag, annotatedDataUrl)
         }
       }
     } catch (err) {
@@ -538,10 +541,10 @@ class DashcamService {
   }
 
   /** Analyze real frames received from the camera hook, rather than counting them only. */
-  async processCapturedFrame({ dataUrl, timestamp = Date.now(), frameCount }) {
+  async processCapturedFrame({ dataUrl, timestamp = Date.now(), frameCount, geotag: captureGeotag = null, annotatedDataUrl = null }) {
     if (!this.isSessionActive || this.isDetectionPaused || this.isInferenceBusy || !dataUrl) return
     this.isInferenceBusy = true
-    const geotag = this.getFrameGeotag(timestamp)
+    const geotag = captureGeotag || this.getFrameGeotag(timestamp)
     try {
       this.stats.framesAnalyzed = Number.isFinite(frameCount) ? frameCount : this.stats.framesAnalyzed + 1
       this._notifyStats()
@@ -559,12 +562,13 @@ class DashcamService {
         frameCount: this.stats.framesAnalyzed,
         detections: result.detections || [],
         frameDataUrl: dataUrl,
+        annotatedDataUrl,
         geotag,
       })
       if (result.success && Array.isArray(result.detections)) {
         for (const detection of result.detections) {
           if (!this.isSessionActive) break
-          await this._handleDetectionEvent(detection, dataUrl, false, geotag)
+          await this._handleDetectionEvent(detection, dataUrl, false, geotag, annotatedDataUrl)
         }
       }
       this._notifyStats()
@@ -647,7 +651,7 @@ class DashcamService {
   /**
    * Process a single detection: Deduplicate, format event model, and submit complaint
    */
-  async _handleDetectionEvent(detection, frameDataUrl, isSimulated = false, frameGeotag = null) {
+  async _handleDetectionEvent(detection, frameDataUrl, isSimulated = false, frameGeotag = null, annotatedDataUrl = null) {
     this.stats.damageEventsDetected += 1
 
     const eventId = `evt_dash_${Date.now()}_${Math.floor(Math.random() * 1000)}`
@@ -679,6 +683,8 @@ class DashcamService {
         gps_accuracy: gpsSnapshot?.accuracy ?? null,
         gps_status: geotag.gps_status,
         image_reference: frameDataUrl,
+      annotated_image_reference: annotatedDataUrl,
+        annotated_image_reference: annotatedDataUrl,
         detection_status: 'duplicate_skipped',
         complaint_status: 'skipped',
         priority_score: null,
@@ -726,6 +732,7 @@ class DashcamService {
       gps_accuracy: gpsSnapshot?.accuracy ?? null,
       gps_status: geotag.gps_status,
       image_reference: frameDataUrl,
+      annotated_image_reference: annotatedDataUrl,
       detection_status: 'detected',
       complaint_status: isSimulated && !this.config.autoSubmitInDemo ? 'demo_only' : 'submitting',
       priority_score: srps.totalScore,
