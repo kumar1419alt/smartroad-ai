@@ -23,6 +23,7 @@ import {
 import { ROAD_DAMAGE_CLASSES } from '../../../services/detectionService'
 import Button from '../../ui/Button'
 import EmptyState from '../../ui/EmptyState'
+import DashcamGeotagOverlay from './DashcamGeotagOverlay'
 
 export default function DashcamDetectionsList({
   events = [],
@@ -103,6 +104,7 @@ export default function DashcamDetectionsList({
                       alt={evt.damage_label}
                       className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-200"
                     />
+                    <DashcamGeotagOverlay geotag={evt} compact />
                     <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors flex items-center justify-center text-white opacity-0 group-hover:opacity-100">
                       <Eye size={16} />
                     </div>
@@ -141,7 +143,7 @@ export default function DashcamDetectionsList({
                     {/* Location */}
                     <div className="flex items-center gap-1.5 text-xs text-slate-600 truncate">
                       <MapPin size={13} className="text-slate-400 shrink-0" />
-                      <span className="truncate">{evt.location_name || 'Pune Municipal Corridor'}</span>
+                      <span className="truncate">{evt.location_name || 'Location unavailable'}</span>
                     </div>
 
                     {/* Coordinates & Timestamp */}
