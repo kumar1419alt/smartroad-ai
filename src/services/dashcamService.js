@@ -683,7 +683,6 @@ class DashcamService {
         gps_accuracy: gpsSnapshot?.accuracy ?? null,
         gps_status: geotag.gps_status,
         image_reference: frameDataUrl,
-      annotated_image_reference: annotatedDataUrl,
         annotated_image_reference: annotatedDataUrl,
         detection_status: 'duplicate_skipped',
         complaint_status: 'skipped',
