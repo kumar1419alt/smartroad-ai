@@ -55,6 +55,9 @@ export default function CitizenDashcamPage() {
     // Feed extracted frame into dashcamService inference (non-demo YOLO path)
     // dashcamService.processCapturedFrame is called so the existing detection
     // callbacks (onFrameAnalyzed, onDetection, etc.) continue to work.
+    // Display GPS for the captured frame immediately, not the most recent GPS
+    // fix at the end of the asynchronous YOLO inference request.
+    setLastFrameGeotag(dashcamService.getFrameGeotag(timestamp))
     await dashcamService.processCapturedFrame({ dataUrl, frameCount: fc, timestamp })
   }, [isDemoMode])
 
