@@ -438,6 +438,7 @@ class DashcamService {
         }
       },
       (err) => {
+        this.currentGps = null
         this.gpsStatus = err.code === 1 ? 'denied' : 'unavailable'
         this.gpsError = err.code === 1 ? 'Location permission denied. Events will be queued for manual review.' : 'Unable to establish accurate GPS fix.'
         if (this.listeners.onGpsUpdate) {
