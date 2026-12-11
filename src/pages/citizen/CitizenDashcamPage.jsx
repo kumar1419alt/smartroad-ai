@@ -437,7 +437,7 @@ export default function CitizenDashcamPage() {
               : framePreviewSnapshot?.annotatedDataUrl || framePreviewSnapshot?.dataUrl || lastFrame}
             geotag={isDemoMode ? lastFrameGeotag : framePreviewSnapshot?.geotag}
             geotagEmbedded={!isDemoMode && Boolean(framePreviewSnapshot?.annotatedDataUrl)}
-            frameCount={isDemoMode ? stats.framesAnalyzed : framePreviewSnapshot?.frameCount ?? frameCount}
+            frameCount={isDemoMode ? stats.framesAnalyzed : (framePreviewSnapshot?.frameCount ?? frameCount)}
             isSessionActive={isSessionActive}
             isPaused={isPaused}
             maxDimension={MAX_DIMENSION}
