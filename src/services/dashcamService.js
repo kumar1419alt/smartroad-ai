@@ -779,13 +779,27 @@ class DashcamService {
         description: `Auto-generated via Live Dashcam AI Vision (${event.damage_label} [${event.damage_class}], ${Math.round(event.confidence * 100)}% confidence). Captured during active citizen drive session.`,
         imageUrl: event.image_reference,
         aiConfidence: `${Math.round(event.confidence * 1000) / 10}%`,
-        srpsBreakdown: event.srps_breakdown,
+        srpsBreakdown: {
+          ...(event.srps_breakdown && typeof event.srps_breakdown === 'object' ? event.srps_breakdown : {}),
+          detectionGeotag: {
+            source: event.location_source || 'device_gps',
+            latitude: event.latitude,
+            longitude: event.longitude,
+            accuracyMeters: event.gps_accuracy,
+            gpsTimestamp: event.gps_timestamp,
+            frameTimestamp: event.frame_timestamp,
+            quality: event.location_quality,
+            represents: 'camera_device_position_not_exact_pothole',
+            sessionId: event.session_id,
+            eventId: event.event_id,
+          },
+        },
         dashcamEventId: event.event_id,
         dashcamSessionId: event.session_id,
         isDashcamReport: true,
       }
 
-      const res = await complaintService.submitComplaint(payload)
+      const res = await complaintService.submitComplaint(payload, { requireBackend: true })
 
       event.complaint_id = res.complaint.id
       event.complaint_status = 'created'
